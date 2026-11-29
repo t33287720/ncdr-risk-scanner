@@ -52,8 +52,8 @@
           <td style="color:var(--muted)">{{ (kml.size / 1024) | round(1) }} KB</td>
           <td style="color:var(--muted)">{{ kml.modified }}</td>
           <td style="text-align:right; white-space:nowrap;">
-            <button class="btn btn-primary btn-sm" onclick="analyze('{{ kml.name }}')">分析</button>
-            <button class="btn btn-danger btn-sm" onclick="deleteKml('{{ kml.name }}', this)" style="margin-left:6px;">刪除</button>
+            <button class="btn btn-primary btn-sm" aria-label="分析 {{ kml.name }}" onclick="analyze('{{ kml.name }}')">分析</button>
+            <button class="btn btn-danger btn-sm" aria-label="刪除 {{ kml.name }}" onclick="deleteKml('{{ kml.name }}', this)" style="margin-left:6px;">刪除</button>
           </td>
         </tr>
         {% endfor %}
@@ -88,7 +88,7 @@
             <button class="btn btn-secondary btn-sm" onclick="pollJob('{{ job.id }}')" id="poll-{{ job.id }}">重新整理</button>
             {% endif %}
             {% if job.status not in ['pending', 'running'] %}
-            <button class="btn btn-danger btn-sm" onclick="deleteJob('{{ job.id }}', this)" style="margin-left:6px;">刪除</button>
+            <button class="btn btn-danger btn-sm" aria-label="刪除分析記錄 {{ job.id }}" onclick="deleteJob('{{ job.id }}', this)" style="margin-left:6px;">刪除</button>
             {% endif %}
           </td>
         </tr>

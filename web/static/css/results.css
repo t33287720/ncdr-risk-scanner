@@ -118,6 +118,7 @@
 .summary-item[data-filter] { cursor: pointer; border: 2px solid transparent; }
 .summary-item[data-filter]:hover { filter: brightness(.97); }
 .summary-item[data-filter].active { border-color: currentColor; }
+.summary-item[data-filter]:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 
 .filter-bar {
   display: flex;

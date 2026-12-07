@@ -26,6 +26,7 @@ import folium
 
 from retry_utils import failed_indexes, merge_retry
 from cache_utils import WmsCache
+from progress_utils import build_progress, should_write
 
 _session = requests.Session()
 _session.headers.update({'User-Agent': 'ncdr-risk-scanner'})
@@ -333,6 +334,7 @@ def _finalize_job(job, job_id, results, scenario):
     with open(os.path.join(RESULTS_DIR, job_id, 'results.json'), 'w', encoding='utf-8') as f:
         json.dump(results, f, ensure_ascii=False)
     job['status']   = 'done'
+    job.pop('progress', None)
     job['finished'] = now_tw()
     job['count']    = len(results)
     job['summary']  = {lvl: sum(1 for r in results if r.get('flood_risk') == lvl)
@@ -340,6 +342,19 @@ def _finalize_job(job, job_id, results, scenario):
     job['results']  = [{**{k: r.get(k, '無') for k in ['name', 'lat', 'lon', *RISK_FIELDS]},
                         'scenario': scenario}
                        for r in results]
+
+
+def query_entries(entries, scenario, job_file, job):
+    """逐一查詢地點，並定期把進度（已查／總數／預估剩餘秒數）寫回 job 檔。"""
+    total, t0, results = len(entries), time.time(), []
+    job['progress'] = build_progress(0, total, 0)
+    for entry in entries:
+        results.append(query_entry(entry, scenario))
+        done = len(results)
+        if should_write(done, total):
+            job['progress'] = build_progress(done, total, time.time() - t0)
+            _write_job(job_file, job)
+    return results
 
 
 def process_retry(job_file, job):
@@ -351,7 +366,8 @@ def process_retry(job_file, job):
             results = json.load(f)
         idx = failed_indexes(results)
         print(f"[{job_id}] 重查 {len(idx)} 個失敗地點")
-        retried = {i: query_entry(results[i], scenario) for i in idx}
+        retried_list = query_entries([results[i] for i in idx], scenario, job_file, job)
+        retried = dict(zip(idx, retried_list))
         # 重查用原本的地點資料，避免殘留舊的錯誤欄位
         retried = {i: {**r, 'name': results[i]['name'], 'lat': results[i]['lat'],
                        'lon': results[i]['lon']} for i, r in retried.items()}
@@ -388,7 +404,7 @@ def process_job(job_file):
 
         scenario = job.get('scenario', DEFAULT_SCENARIO)
         _cache.hits = 0
-        results = [query_entry(entry, scenario) for entry in entries]
+        results = query_entries(entries, scenario, job_file, job)
         job['cache_hits'] = _cache.hits
         _finalize_job(job, job_id, results, scenario)
 

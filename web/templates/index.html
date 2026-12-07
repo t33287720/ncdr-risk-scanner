@@ -257,6 +257,9 @@ async function pollJob(jobId) {
   const labelMap = { pending:'等待中', running:'分析中', done:'完成', error:'錯誤' };
   badge.className = `badge badge-${data.status}`;
   badge.textContent = labelMap[data.status] || data.status;
+  if (data.status === 'running' && data.progress && data.progress.total) {
+    badge.textContent += ` ${data.progress.done}／${data.progress.total}`;
+  }
 
   if (data.status === 'done') {
     row.cells[4].textContent = data.count ?? '—';

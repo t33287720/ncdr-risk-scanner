@@ -232,6 +232,10 @@
       <div style="font-size:2rem; margin-bottom:12px;">⏳</div>
       <div style="font-weight:600; margin-bottom:8px;">分析進行中...</div>
       <div class="meta">系統正逐一呼叫 NCDR API 查詢各地點風險資料，請稍候。</div>
+      <div id="progress-box" style="margin:16px auto 0; max-width:360px;{% if not job.get('progress') %} display:none;{% endif %}">
+        <progress id="progress-bar" style="width:100%;" max="{{ (job.get('progress') or {}).get('total', 1) }}" value="{{ (job.get('progress') or {}).get('done', 0) }}"></progress>
+        <div class="meta" id="progress-text" aria-live="polite"></div>
+      </div>
       <div class="meta" style="margin-top:6px;">頁面將自動更新</div>
     </div>
 
@@ -255,10 +259,24 @@
 {% block scripts %}
 {% if job.status in ['pending', 'running'] %}
 <script>
+function fmtEta(sec) {
+  if (sec == null) return '';
+  if (sec < 60) return '，約剩 ' + Math.max(sec, 1) + ' 秒';
+  return '，約剩 ' + Math.ceil(sec / 60) + ' 分鐘';
+}
+function showProgress(p) {
+  const box = document.getElementById('progress-box');
+  if (!box || !p || !p.total) return;
+  box.style.display = '';
+  const bar = document.getElementById('progress-bar');
+  bar.max = p.total; bar.value = p.done;
+  document.getElementById('progress-text').textContent = '已查 ' + p.done + '／' + p.total + ' 個地點' + fmtEta(p.eta);
+}
+showProgress({{ (job.get('progress') or {})|tojson }});
 function checkStatus() {
   fetch(BASE + '/api/status/{{ job.id }}').then(r => r.json()).then(data => {
     if (data.status === 'done' || data.status === 'error') location.reload();
-    else setTimeout(checkStatus, 4000);
+    else { showProgress(data.progress); setTimeout(checkStatus, 4000); }
   });
 }
 setTimeout(checkStatus, 4000);

@@ -22,7 +22,7 @@
       <ul class="point-list" id="pointList"></ul>
       <hr class="divider">
       <div>
-        <label>儲存為 KML 檔名</label>
+        <label for="manualFilename">儲存為 KML 檔名</label>
         <input type="text" id="manualFilename" placeholder="manual_points.kml">
       </div>
       <div style="display:flex; gap:8px;">
@@ -37,11 +37,11 @@
       <p class="hint">在地圖上點擊任意地點，系統將立即查詢該點的 NCDR 風險等級。</p>
       <div id="queryCoord" style="font-size:.8rem; color:var(--muted);">點擊地圖以選取位置</div>
       <div>
-        <label>地點標籤（選填）</label>
+        <label for="queryLabel">地點標籤（選填）</label>
         <input type="text" id="queryLabel" placeholder="自訂名稱">
       </div>
       <div>
-        <label>氣候情境</label>
+        <label for="queryScenario">氣候情境</label>
         <select id="queryScenario" class="btn btn-secondary btn-sm" style="width:100%;padding:6px 8px;">
           <option value="1.5C">1.5°C</option>
           <option value="2C" selected>2°C（預設）</option>

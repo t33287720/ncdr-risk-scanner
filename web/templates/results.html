@@ -233,7 +233,7 @@
       <div style="font-weight:600; margin-bottom:8px;">分析進行中...</div>
       <div class="meta">系統正逐一呼叫 NCDR API 查詢各地點風險資料，請稍候。</div>
       <div id="progress-box" style="margin:16px auto 0; max-width:360px;{% if not job.get('progress') %} display:none;{% endif %}">
-        <progress id="progress-bar" style="width:100%;" max="{{ (job.get('progress') or {}).get('total', 1) }}" value="{{ (job.get('progress') or {}).get('done', 0) }}"></progress>
+        <progress id="progress-bar" aria-label="分析進度" style="width:100%;" max="{{ (job.get('progress') or {}).get('total', 1) }}" value="{{ (job.get('progress') or {}).get('done', 0) }}"></progress>
         <div class="meta" id="progress-text" aria-live="polite"></div>
       </div>
       <div class="meta" style="margin-top:6px;">頁面將自動更新</div>

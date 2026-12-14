@@ -44,7 +44,7 @@
 
     {% if kmls %}
     <table>
-      <thead><tr><th>檔案名稱</th><th>大小</th><th>修改時間</th><th></th></tr></thead>
+      <thead><tr><th>檔案名稱</th><th>大小</th><th>修改時間</th><th><span class="sr-only">操作</span></th></tr></thead>
       <tbody>
         {% for kml in kmls %}
         <tr>
@@ -71,7 +71,7 @@
     <span class="card-title">分析記錄</span>
     {% if jobs %}
     <table>
-      <thead><tr><th>KML</th><th>建立時間</th><th>情境</th><th>狀態</th><th>地點數</th><th></th></tr></thead>
+      <thead><tr><th>KML</th><th>建立時間</th><th>情境</th><th>狀態</th><th>地點數</th><th><span class="sr-only">操作</span></th></tr></thead>
       <tbody id="jobsBody">
         {% for job in jobs %}
         {% if job.get('type', 'batch') == 'batch' %}

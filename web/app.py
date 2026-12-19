@@ -1,3 +1,4 @@
+import io
 import os
 import json
 import uuid
@@ -8,6 +9,7 @@ import xml.etree.ElementTree as ET
 import requests as _requests
 from datetime import datetime, timezone, timedelta
 from summary_utils import build_summary
+from score_utils import score_rows, add_score_columns, NOTE as SCORE_NOTE
 from compare_utils import diff_jobs
 from kml_utils import kml_warnings
 from job_utils import delete_job_files
@@ -186,9 +188,10 @@ def results(job_id):
         if base_job:
             _, old_rows = _load_job_rows(base_job['id'])
             diff = diff_jobs(old_rows, rows)
+    scores = score_rows(rows)
     return render_template('results.html', job=job, rows=rows, scenario_label=scenario_label,
                            compare=compare, overview=overview, history=history,
-                           diff=diff, base_job=base_job)
+                           diff=diff, base_job=base_job, scores=scores, score_note=SCORE_NOTE)
 
 
 LEVEL_NAMES = {1: '第一級', 2: '第二級', 3: '第三級', 4: '第四級', 5: '第五級'}
@@ -248,8 +251,18 @@ def results_csv(job_id):
     if not os.path.exists(path):
         abort(404)
     job = _read_job(job_id) or {}
-    return send_file(path, as_attachment=True,
-                     download_name=f"{job.get('kml_name', job_id)}_results.csv")
+    with open(path, encoding='utf-8-sig', newline='') as f:
+        rows = list(csv_mod.DictReader(f))
+    if not rows:
+        return send_file(path, as_attachment=True,
+                         download_name=f"{job.get('kml_name', job_id)}_results.csv")
+    out = add_score_columns(rows)
+    buf = io.StringIO()
+    w = csv_mod.DictWriter(buf, fieldnames=list(out[0].keys()))
+    w.writeheader()
+    w.writerows(out)
+    return send_file(io.BytesIO(buf.getvalue().encode('utf-8-sig')), mimetype='text/csv',
+                     as_attachment=True, download_name=f"{job.get('kml_name', job_id)}_results.csv")
 
 
 # ── API ───────────────────────────────────────────────────

@@ -165,6 +165,7 @@
     {% endif %}
     {% if rows %}
       <span class="card-title">詳細風險資料（{{ scenario_label }} 情境）</span>
+      <p style="font-size:.75rem; color:var(--muted); margin:4px 0 8px;">{{ score_note }}查詢失敗的地點不計分、排序時放最後。</p>
       <table class="risk-table" id="riskTable">
         <thead>
           <tr>
@@ -172,6 +173,7 @@
             <th rowspan="2" class="sortable" data-col="1" data-type="level" title="各欄位中的最高等級">最高風險等級</th>
             <th colspan="5" class="group-flood">淹水（{{ scenario_label }} 情境）</th>
             <th colspan="2" class="group-land">坡地（{{ scenario_label }} 情境）</th>
+            <th colspan="2" title="{{ score_note }}">綜合</th>
           </tr>
           <tr>
             <th class="group-flood sortable" data-col="2" data-type="level">風險</th>
@@ -181,6 +183,8 @@
             <th class="group-flood sortable" data-col="6" data-type="level">暴露度</th>
             <th class="group-land sortable" data-col="7" data-type="level">危害度</th>
             <th class="group-land sortable" data-col="8" data-type="level">危害脆弱度</th>
+            <th class="sortable" data-col="9" data-type="num" title="{{ score_note }}">分數</th>
+            <th class="sortable" data-col="10" data-type="num" title="{{ score_note }}">排名</th>
           </tr>
         </thead>
         <tbody>
@@ -196,6 +200,9 @@
             <td>{{ r.get('淹水暴露度',     '—') | risk_badge }}</td>
             <td>{{ r.get('坡地危害度',     '—') | risk_badge }}</td>
             <td>{{ r.get('坡地危害脆弱度', '—') | risk_badge }}</td>
+            {% set sc = scores[loop.index0] %}
+            <td class="score-cell" data-v="{{ sc[0] if sc[0] is not none else '' }}">{{ sc[0] if sc[0] is not none else '—' }}</td>
+            <td class="score-cell" data-v="{{ sc[1] if sc[1] is not none else '' }}">{{ sc[1] if sc[1] is not none else '—' }}</td>
           </tr>
           {% endfor %}
         </tbody>
@@ -302,7 +309,7 @@ setTimeout(checkStatus, 4000);
 
   // 計算「最高風險等級」欄
   rows.forEach(tr => {
-    const max = Math.max(0, ...Array.from(tr.cells).slice(2).map(levelOf));
+    const max = Math.max(0, ...Array.from(tr.cells).slice(2, 9).map(levelOf));
     tr._max = max;
     const label = LABELS[max];
     tr.cells[1].innerHTML = label
@@ -314,6 +321,7 @@ setTimeout(checkStatus, 4000);
   let sortCol = null, sortDir = 'desc';
   function key(tr, col, type) {
     if (type === 'text') return tr.cells[0].textContent.trim();
+    if (type === 'num') { const v = tr.cells[col].dataset.v; return v === '' ? -1 : +v; }
     return col === 1 ? tr._max : levelOf(tr.cells[col]);
   }
   function applySort() {
@@ -323,7 +331,7 @@ setTimeout(checkStatus, 4000);
     const sorted = rows.slice().sort((a, b) => {
       const ka = key(a, sortCol, type), kb = key(b, sortCol, type);
       if (type === 'text') return sign * ka.localeCompare(kb, 'zh-Hant');
-      const ra = ka > 0 ? 0 : 1, rb = kb > 0 ? 0 : 1;
+      const ra = ka > 0 || (type === 'num' && ka === 0) ? 0 : 1, rb = kb > 0 || (type === 'num' && kb === 0) ? 0 : 1;
       if (ra !== rb) return ra - rb;
       return sign * (ka - kb);
     });

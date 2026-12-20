@@ -10,9 +10,9 @@
 <body>
 <nav>
   <a class="brand" href="{{ url_for('index') }}">NCDR 風險分析</a>
-  <a href="{{ url_for('index') }}" {% if request.path == '/' %}class="active"{% endif %}>儀表板</a>
-  <a href="{{ url_for('map_query') }}" {% if request.path == '/map-query' %}class="active"{% endif %}>地圖查詢</a>
-  <a href="{{ url_for('about') }}" {% if request.path == '/about' %}class="active"{% endif %}>說明</a>
+  <a href="{{ url_for('index') }}" {% if request.path == '/' %}class="active" aria-current="page"{% endif %}>儀表板</a>
+  <a href="{{ url_for('map_query') }}" {% if request.path == '/map-query' %}class="active" aria-current="page"{% endif %}>地圖查詢</a>
+  <a href="{{ url_for('about') }}" {% if request.path == '/about' %}class="active" aria-current="page"{% endif %}>說明</a>
 </nav>
 
 {% block body %}{% endblock %}

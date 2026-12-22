@@ -83,9 +83,9 @@
           <td>{{ job.count if job.count is defined else '—' }}</td>
           <td>
             {% if job.status == 'done' %}
-            <a class="btn btn-secondary btn-sm" href="{{ url_for('results', job_id=job.id) }}">查看結果</a>
+            <a class="btn btn-secondary btn-sm" aria-label="查看 {{ job.kml_name }} 的結果" href="{{ url_for('results', job_id=job.id) }}">查看結果</a>
             {% elif job.status in ['pending', 'running'] %}
-            <button class="btn btn-secondary btn-sm" onclick="pollJob('{{ job.id }}')" id="poll-{{ job.id }}">重新整理</button>
+            <button class="btn btn-secondary btn-sm" aria-label="重新整理 {{ job.kml_name }} 的分析狀態" onclick="pollJob('{{ job.id }}')" id="poll-{{ job.id }}">重新整理</button>
             {% endif %}
             {% if job.status not in ['pending', 'running'] %}
             <button class="btn btn-danger btn-sm" aria-label="刪除分析記錄 {{ job.id }}" onclick="deleteJob('{{ job.id }}', this)" style="margin-left:6px;">刪除</button>

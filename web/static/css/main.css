@@ -183,3 +183,6 @@ tr:hover td      { background: var(--bg); }
   from { transform: translateX(40px); opacity: 0; }
   to   { transform: none; opacity: 1; }
 }
+
+/* 僅供螢幕閱讀器讀取的文字（例如沒有可見標題的表格欄） */
+.sr-only{position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0}

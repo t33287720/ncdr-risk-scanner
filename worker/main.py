@@ -25,6 +25,7 @@ from bs4 import BeautifulSoup
 import folium
 
 from retry_utils import failed_indexes, merge_retry
+from geom_utils import extract_placemarks
 from cache_utils import WmsCache
 from progress_utils import build_progress, should_write
 
@@ -214,17 +215,10 @@ def query_risk_all(lat, lon):
 # ── KML 解析 ─────────────────────────────────────────────
 
 def parse_kml(kml_path):
-    tree = ET.parse(kml_path)
-    root = tree.getroot()
-    ns = {'kml': KML_NS}
-    entries = []
-    for pm in root.findall('.//kml:Placemark', ns):
-        name_tag = pm.find('kml:name', ns)
-        name = name_tag.text if name_tag is not None else '未命名'
-        point = pm.find('.//kml:Point/kml:coordinates', ns)
-        if point is not None:
-            lon, lat, *_ = map(float, point.text.strip().split(','))
-            entries.append({'name': name, 'lon': lon, 'lat': lat})
+    """回傳地點清單；面與線以中心點代表（geom 記錄來源類型），無法解析座標的地標略過並記錄。"""
+    entries, bad = extract_placemarks(ET.parse(kml_path).getroot())
+    for i, name in bad:
+        print(f"  第 {i} 個地標「{name}」無法解析座標，已略過")
     return entries
 
 
@@ -234,6 +228,7 @@ CSV_FIELDS = [
     ('name',             '地點名稱'),
     ('lon',              '經度'),
     ('lat',              '緯度'),
+    ('geom',             '幾何類型'),
     ('flood_risk',       '淹水風險'),
     ('flood_hazard',     '淹水危害度'),
     ('flood_vuln',       '淹水脆弱度'),

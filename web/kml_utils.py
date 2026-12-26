@@ -35,26 +35,80 @@ def check_points(points):
     return warnings
 
 
-def extract_points(root):
-    """從 KML 根節點取出 Point 地點 [(名稱, lon, lat)]，格式錯誤的座標略過。"""
-    points = []
+def parse_coords(text):
+    """解析 KML coordinates 字串為 [(lon, lat)]；任一點格式錯誤就丟 ValueError。"""
+    pts = []
+    for tok in (text or '').split():
+        parts = tok.split(',')
+        if len(parts) < 2:
+            raise ValueError('座標格式錯誤')
+        pts.append((float(parts[0]), float(parts[1])))
+    if not pts:
+        raise ValueError('沒有座標')
+    return pts
+
+
+def centroid(pts):
+    """多邊形面積加權質心；面積為 0 或頂點不足時退回頂點平均。"""
+    if len(pts) > 1 and pts[0] == pts[-1]:
+        pts = pts[:-1]
+    n = len(pts)
+    mean = (sum(p[0] for p in pts) / n, sum(p[1] for p in pts) / n)
+    if n < 3:
+        return mean
+    a = cx = cy = 0.0
+    for i in range(n):
+        x0, y0 = pts[i]
+        x1, y1 = pts[(i + 1) % n]
+        cross = x0 * y1 - x1 * y0
+        a += cross
+        cx += (x0 + x1) * cross
+        cy += (y0 + y1) * cross
+    if abs(a) < 1e-12:
+        return mean
+    return cx / (3 * a), cy / (3 * a)
+
+
+def extract_placemarks(root):
+    """回傳 (entries, bad)。
+
+    entries：[{'name', 'lon', 'lat', 'geom'}]，geom 為「點／面／線」。
+    bad：[(第幾個地標, 名稱)]，沒有可解析座標的地標（不再默默略過）。
+    """
+    entries, bad = [], []
     for i, pm in enumerate(root.iter(KML_NS + 'Placemark'), 1):
-        coords = pm.find(f'.//{KML_NS}Point/{KML_NS}coordinates')
-        if coords is None or not (coords.text or '').strip():
-            continue
-        parts = coords.text.strip().split(',')
-        try:
-            lon, lat = float(parts[0]), float(parts[1])
-        except (ValueError, IndexError):
-            continue
         name = (pm.findtext(KML_NS + 'name') or '').strip() or f'地點 {i}'
-        points.append((name, lon, lat))
-    return points
+        for tag, geom, path in (
+            ('Point', '點', KML_NS + 'coordinates'),
+            ('Polygon', '面', f'{KML_NS}outerBoundaryIs/{KML_NS}LinearRing/{KML_NS}coordinates'),
+            ('LineString', '線', KML_NS + 'coordinates'),
+        ):
+            el = pm.find(f'.//{KML_NS}{tag}')
+            if el is None:
+                continue
+            c = el.find(path)
+            try:
+                pts = parse_coords(c.text if c is not None else '')
+                lon, lat = pts[0] if geom == '點' else centroid(pts)
+            except (ValueError, IndexError):
+                bad.append((i, name))
+            else:
+                entries.append({'name': name, 'lon': lon, 'lat': lat, 'geom': geom})
+            break
+    return entries, bad
+
+
+def extract_points(root):
+    """從 KML 根節點取出地點 [(名稱, lon, lat)]；面與線以中心點代表，無法解析的略過（見 kml_warnings）。"""
+    entries, _ = extract_placemarks(root)
+    return [(e['name'], e['lon'], e['lat']) for e in entries]
 
 
 def kml_warnings(path):
     """解析 KML 檔並回傳座標警示清單；解析失敗回傳空清單（交給 worker 處理）。"""
     try:
-        return check_points(extract_points(ET.parse(path).getroot()))
+        entries, bad = extract_placemarks(ET.parse(path).getroot())
     except ET.ParseError:
         return []
+    warnings = [{'name': name, 'reason': f'第 {i} 個地標「{name}」無法解析座標'} for i, name in bad]
+    return warnings + check_points([(e['name'], e['lon'], e['lat']) for e in entries])

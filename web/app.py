@@ -12,7 +12,7 @@ from summary_utils import build_summary
 from score_utils import score_rows, add_score_columns, NOTE as SCORE_NOTE
 from compare_utils import diff_jobs
 from kml_utils import kml_warnings
-from job_utils import delete_job_files
+from job_utils import delete_job_files, request_cancel
 from csv_utils import parse_csv, points_to_kml
 from geocode_utils import geocode_rows
 
@@ -338,6 +338,19 @@ def delete_job(job_id):
     ok, err = delete_job_files(job_id, JOBS_DIR, RESULTS_DIR, job.get('status'))
     if not ok:
         return jsonify({'ok': False, 'error': '分析仍在執行中，無法刪除'}), 409
+    return jsonify({'ok': True})
+
+
+@app.route('/api/cancel/<job_id>', methods=['POST'])
+def cancel_job(job_id):
+    """取消等待中／分析中的工作：建立旗標檔，worker 在點與點之間檢查並中止。"""
+    job_id = secure_filename(job_id)
+    job = _read_job(job_id) if job_id else None
+    if job is None:
+        return jsonify({'ok': False, 'error': '工作不存在'}), 404
+    ok, err = request_cancel(job_id, JOBS_DIR, job.get('status'))
+    if not ok:
+        return jsonify({'ok': False, 'error': '工作已結束，無法取消'}), 409
     return jsonify({'ok': True})
 
 

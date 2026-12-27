@@ -41,3 +41,14 @@ def test_not_found():
 if __name__ == '__main__':
     test_delete_done(); test_refuse_active(); test_not_found()
     print('ok')
+
+
+def test_request_cancel():
+    from job_utils import request_cancel, cancel_flag_path
+    with tempfile.TemporaryDirectory() as tmp:
+        jobs, _ = _setup(tmp, 'j1')
+        assert request_cancel('nope', jobs, 'running') == (False, 'not_found')
+        assert request_cancel('j1', jobs, 'done') == (False, 'finished')
+        assert not os.path.exists(cancel_flag_path('j1', jobs))
+        assert request_cancel('j1', jobs, 'running') == (True, None)
+        assert os.path.exists(cancel_flag_path('j1', jobs))

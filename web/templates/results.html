@@ -20,7 +20,7 @@
       </div>
     </div>
     <span class="badge badge-{{ job.status }}" style="font-size:.85rem; padding:4px 12px;">
-      {{ {'pending':'等待中','running':'分析中','done':'完成','error':'錯誤'}.get(job.status, job.status) }}
+      {{ {'pending':'等待中','running':'分析中','done':'完成','error':'錯誤','cancelled':'已取消'}.get(job.status, job.status) }}
     </span>
     <div style="margin-left:auto; display:flex; gap:8px;">
       {% if job.status == 'done' %}
@@ -31,6 +31,13 @@
   </div>
 
   {% if job.status == 'done' %}
+
+    {% if job.partial %}
+    <div class="card" style="border-color:var(--warning, #CAB453);" role="status">
+      <span class="card-title">分析已被取消，僅完成 {{ job.partial.done }}／{{ job.partial.total }} 個地點</span>
+      <p style="font-size:.875rem;">以下結果、CSV 與地圖只包含已查完的地點，請勿當作完整報告。</p>
+    </div>
+    {% endif %}
 
     {% set failed = job.summary.get('錯誤', 0) if job.summary else 0 %}
     {% if failed %}
@@ -244,6 +251,7 @@
         <div class="meta" id="progress-text" aria-live="polite"></div>
       </div>
       <div class="meta" style="margin-top:6px;">頁面將自動更新</div>
+      <button class="btn btn-danger" id="cancelBtn" style="margin-top:16px;" onclick="cancelJob()">取消分析</button>
     </div>
 
   {% elif job.status == 'pending' %}
@@ -251,6 +259,12 @@
       <div style="font-size:2rem; margin-bottom:12px;">🕐</div>
       <div style="font-weight:600; margin-bottom:8px;">排隊等待中...</div>
       <div class="meta">系統將依序處理，頁面將自動更新</div>
+      <button class="btn btn-danger" id="cancelBtn" style="margin-top:16px;" onclick="cancelJob()">取消分析</button>
+    </div>
+
+  {% elif job.status == 'cancelled' %}
+    <div class="card" style="text-align:center; padding:32px; color:var(--muted);">
+      此分析已在查詢任何地點前被取消，沒有結果。
     </div>
 
   {% elif job.status == 'error' %}
@@ -282,11 +296,18 @@ function showProgress(p) {
 showProgress({{ (job.get('progress') or {})|tojson }});
 function checkStatus() {
   fetch(BASE + '/api/status/{{ job.id }}').then(r => r.json()).then(data => {
-    if (data.status === 'done' || data.status === 'error') location.reload();
+    if (['done', 'error', 'cancelled'].includes(data.status)) location.reload();
     else { showProgress(data.progress); setTimeout(checkStatus, 4000); }
   });
 }
 setTimeout(checkStatus, 4000);
+async function cancelJob() {
+  if (!confirm('確定取消此分析？已查完的地點結果會保留。')) return;
+  const btn = document.getElementById('cancelBtn');
+  btn.disabled = true; btn.textContent = '取消中…';
+  const data = await fetch(BASE + '/api/cancel/{{ job.id }}', { method: 'POST' }).then(r => r.json());
+  if (!data.ok) { btn.disabled = false; btn.textContent = '取消分析'; alert(data.error || '取消失敗'); }
+}
 </script>
 {% endif %}
 

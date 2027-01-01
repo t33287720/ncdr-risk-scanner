@@ -126,6 +126,7 @@ nav a.active {
 .badge-running { background: #cfe2ff; color: #084298; }
 .badge-done    { background: #d1e7dd; color: #0a3622; }
 .badge-error   { background: #f8d7da; color: #842029; }
+.badge-cancelled { background: #e2e3e5; color: #41464b; }
 
 /* ── Tables ──────────────────────────────────────────── */
 

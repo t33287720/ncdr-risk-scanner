@@ -25,8 +25,11 @@ from bs4 import BeautifulSoup
 import folium
 
 from retry_utils import failed_indexes, merge_retry
+from geom_utils import extract_placemarks
 from cache_utils import WmsCache
 from progress_utils import build_progress, should_write
+from extra_utils import safe_cell, extra_columns
+from cancel_utils import is_cancelled, clear_cancel, orphan_flags
 
 _session = requests.Session()
 _session.headers.update({'User-Agent': 'ncdr-risk-scanner'})
@@ -214,17 +217,10 @@ def query_risk_all(lat, lon):
 # ── KML 解析 ─────────────────────────────────────────────
 
 def parse_kml(kml_path):
-    tree = ET.parse(kml_path)
-    root = tree.getroot()
-    ns = {'kml': KML_NS}
-    entries = []
-    for pm in root.findall('.//kml:Placemark', ns):
-        name_tag = pm.find('kml:name', ns)
-        name = name_tag.text if name_tag is not None else '未命名'
-        point = pm.find('.//kml:Point/kml:coordinates', ns)
-        if point is not None:
-            lon, lat, *_ = map(float, point.text.strip().split(','))
-            entries.append({'name': name, 'lon': lon, 'lat': lat})
+    """回傳地點清單；面與線以中心點代表（geom 記錄來源類型），無法解析座標的地標略過並記錄。"""
+    entries, bad = extract_placemarks(ET.parse(kml_path).getroot())
+    for i, name in bad:
+        print(f"  第 {i} 個地標「{name}」無法解析座標，已略過")
     return entries
 
 
@@ -234,6 +230,7 @@ CSV_FIELDS = [
     ('name',             '地點名稱'),
     ('lon',              '經度'),
     ('lat',              '緯度'),
+    ('geom',             '幾何類型'),
     ('flood_risk',       '淹水風險'),
     ('flood_hazard',     '淹水危害度'),
     ('flood_vuln',       '淹水脆弱度'),
@@ -259,12 +256,14 @@ COMPARE_FIELDS = [
 def save_results(results, output_dir, compare=False):
     os.makedirs(output_dir, exist_ok=True)
     fields = CSV_FIELDS + COMPARE_FIELDS if compare else CSV_FIELDS
+    extras = extra_columns(results, {label for _, label in CSV_FIELDS + COMPARE_FIELDS})
 
     with open(os.path.join(output_dir, 'results.csv'), 'w', newline='', encoding='utf-8-sig') as f:
         writer = csv.writer(f)
-        writer.writerow([label for _, label in fields])
+        writer.writerow([label for _, label in fields] + [label for _, label in extras])
         for r in results:
-            writer.writerow([r.get(key, '') for key, _ in fields])
+            writer.writerow([r.get(key, '') for key, _ in fields]
+                            + [safe_cell((r.get('extra') or {}).get(key, '')) for key, _ in extras])
 
     if not results:
         return
@@ -335,8 +334,11 @@ def _finalize_job(job, job_id, results, scenario):
         json.dump(results, f, ensure_ascii=False)
     job['status']   = 'done'
     job.pop('progress', None)
+    job.pop('partial', None)
     job['finished'] = now_tw()
     job['count']    = len(results)
+    reserved = {label for _, label in CSV_FIELDS + COMPARE_FIELDS}
+    job['extra_cols'] = [label for _, label in extra_columns(results, reserved)]
     job['summary']  = {lvl: sum(1 for r in results if r.get('flood_risk') == lvl)
                        for lvl in ['第五級', '第四級', '第三級', '第二級', '第一級', '無', '錯誤']}
     job['results']  = [{**{k: r.get(k, '無') for k in ['name', 'lat', 'lon', *RISK_FIELDS]},
@@ -345,16 +347,21 @@ def _finalize_job(job, job_id, results, scenario):
 
 
 def query_entries(entries, scenario, job_file, job):
-    """逐一查詢地點，並定期把進度（已查／總數／預估剩餘秒數）寫回 job 檔。"""
+    """逐一查詢地點，並定期把進度（已查／總數／預估剩餘秒數）寫回 job 檔。
+
+    每查完一點檢查取消旗標；被取消就中斷，回傳 (已查結果, 是否被取消)。
+    """
     total, t0, results = len(entries), time.time(), []
     job['progress'] = build_progress(0, total, 0)
     for entry in entries:
+        if is_cancelled(JOBS_DIR, job['id']):
+            return results, True
         results.append(query_entry(entry, scenario))
         done = len(results)
         if should_write(done, total):
             job['progress'] = build_progress(done, total, time.time() - t0)
             _write_job(job_file, job)
-    return results
+    return results, False
 
 
 def process_retry(job_file, job):
@@ -366,7 +373,7 @@ def process_retry(job_file, job):
             results = json.load(f)
         idx = failed_indexes(results)
         print(f"[{job_id}] 重查 {len(idx)} 個失敗地點")
-        retried_list = query_entries([results[i] for i in idx], scenario, job_file, job)
+        retried_list, _ = query_entries([results[i] for i in idx], scenario, job_file, job)
         retried = dict(zip(idx, retried_list))
         # 重查用原本的地點資料，避免殘留舊的錯誤欄位
         retried = {i: {**r, 'name': results[i]['name'], 'lat': results[i]['lat'],
@@ -390,6 +397,13 @@ def process_job(job_file):
     kml_path = job['kml_path']
     print(f"[{job_id}] 處理 {job['kml_name']}")
 
+    if is_cancelled(JOBS_DIR, job_id):  # 排隊期間就被取消
+        clear_cancel(JOBS_DIR, job_id)
+        job['status']   = 'cancelled'
+        job['finished'] = now_tw()
+        _write_job(job_file, job)
+        return
+
     job['status']  = 'running'
     job['started'] = now_tw()
     _write_job(job_file, job)
@@ -404,9 +418,16 @@ def process_job(job_file):
 
         scenario = job.get('scenario', DEFAULT_SCENARIO)
         _cache.hits = 0
-        results = query_entries(entries, scenario, job_file, job)
+        results, cancelled = query_entries(entries, scenario, job_file, job)
         job['cache_hits'] = _cache.hits
-        _finalize_job(job, job_id, results, scenario)
+        if cancelled and not results:
+            job.pop('progress', None)
+            job['status']   = 'cancelled'
+            job['finished'] = now_tw()
+        else:
+            _finalize_job(job, job_id, results, scenario)
+            if cancelled:
+                job['partial'] = {'done': len(results), 'total': len(entries)}
 
     except Exception as e:
         print(f"[{job_id}] 失敗: {e}")
@@ -414,6 +435,7 @@ def process_job(job_file):
         job['error']  = str(e)
 
     _write_job(job_file, job)
+    clear_cancel(JOBS_DIR, job_id)
     print(f"[{job_id}] 完成")
 
 
@@ -433,6 +455,8 @@ def _cleanup_old_jobs(keep=100):
             print(f"清除舊工作失敗 {job_file}: {e}")
     if to_delete:
         print(f"已清除 {len(to_delete)} 筆舊記錄")
+    for flag in orphan_flags(JOBS_DIR):
+        clear_cancel(JOBS_DIR, flag)
 
 
 print("Worker 啟動（API 模式），監聽工作佇列...")

@@ -79,13 +79,14 @@
           <td>{{ job.kml_name }}</td>
           <td style="color:var(--muted)">{{ job.created }}</td>
           <td style="color:var(--muted)">{{ {'1.5C':'1.5°C','2C':'2°C','4C':'4°C','all':'三情境對比'}.get(job.get('scenario','2C'),'2°C') }}</td>
-          <td><span class="badge badge-{{ job.status }}">{{ {'pending':'等待中','running':'分析中','done':'完成','error':'錯誤'}.get(job.status, job.status) }}</span></td>
+          <td><span class="badge badge-{{ job.status }}">{{ {'pending':'等待中','running':'分析中','done':'完成','error':'錯誤','cancelled':'已取消'}.get(job.status, job.status) }}</span></td>
           <td>{{ job.count if job.count is defined else '—' }}</td>
           <td>
             {% if job.status == 'done' %}
             <a class="btn btn-secondary btn-sm" aria-label="查看 {{ job.kml_name }} 的結果" href="{{ url_for('results', job_id=job.id) }}">查看結果</a>
             {% elif job.status in ['pending', 'running'] %}
             <button class="btn btn-secondary btn-sm" aria-label="重新整理 {{ job.kml_name }} 的分析狀態" onclick="pollJob('{{ job.id }}')" id="poll-{{ job.id }}">重新整理</button>
+            <button class="btn btn-danger btn-sm" aria-label="取消 {{ job.kml_name }} 的分析" onclick="cancelJob('{{ job.id }}', this)" style="margin-left:6px;">取消</button>
             {% endif %}
             {% if job.status not in ['pending', 'running'] %}
             <button class="btn btn-danger btn-sm" aria-label="刪除分析記錄 {{ job.id }}" onclick="deleteJob('{{ job.id }}', this)" style="margin-left:6px;">刪除</button>
@@ -241,6 +242,14 @@ async function deleteJob(jobId, btn) {
   else toast(data.error || '刪除失敗', 'error');
 }
 
+// 取消等待中／分析中的工作（已查完的部分結果會保留）
+async function cancelJob(jobId, btn) {
+  if (!confirm('確定取消此分析？已查完的地點結果會保留。')) return;
+  const data = await api('/api/cancel/' + encodeURIComponent(jobId), {});
+  if (data.ok) { btn.disabled = true; btn.textContent = '取消中…'; toast('已送出取消，稍後會停止', 'success'); }
+  else toast(data.error || '取消失敗', 'error');
+}
+
 // 輪詢工作狀態
 const _polling = new Set();
 async function pollJob(jobId) {
@@ -254,16 +263,19 @@ async function pollJob(jobId) {
   if (!row) return;
 
   const badge = row.querySelector('.badge');
-  const labelMap = { pending:'等待中', running:'分析中', done:'完成', error:'錯誤' };
+  const labelMap = { pending:'等待中', running:'分析中', done:'完成', error:'錯誤', cancelled:'已取消' };
   badge.className = `badge badge-${data.status}`;
   badge.textContent = labelMap[data.status] || data.status;
   if (data.status === 'running' && data.progress && data.progress.total) {
     badge.textContent += ` ${data.progress.done}／${data.progress.total}`;
   }
 
+  if (data.status === 'done' && data.partial) badge.textContent = `已取消（${data.partial.done}／${data.partial.total}）`;
   if (data.status === 'done') {
     row.cells[4].textContent = data.count ?? '—';
     row.cells[5].innerHTML = `<a class="btn btn-secondary btn-sm" href="${BASE}/results/${jobId}">查看結果</a>`;
+  } else if (data.status === 'cancelled') {
+    row.cells[5].innerHTML = `<button class="btn btn-danger btn-sm" onclick="deleteJob('${jobId}', this)">刪除</button>`;
   } else if (data.status === 'error') {
     row.cells[5].innerHTML = `<span style="color:var(--danger);font-size:.8rem">${escHtml(data.error || '')}</span>`;
   } else {

@@ -37,10 +37,24 @@ def centroid(pts):
     return cx / (3 * a), cy / (3 * a)
 
 
+EXTRA_MAX_COLS = 5
+EXTRA_MAX_LEN = 100
+
+
+def extract_extra(pm):
+    """讀 Placemark 的 ExtendedData/Data（CSV 上傳的額外欄位），回傳 {欄位: 值}，最多 5 欄、值 100 字。"""
+    out = {}
+    for d in pm.iter(KML_NS + 'Data'):
+        key = (d.get('name') or '').strip()
+        if key and key not in out and len(out) < EXTRA_MAX_COLS:
+            out[key] = (d.findtext(KML_NS + 'value') or '').strip()[:EXTRA_MAX_LEN]
+    return out
+
+
 def extract_placemarks(root):
     """回傳 (entries, bad)。
 
-    entries：[{'name', 'lon', 'lat', 'geom'}]，geom 為「點／面／線」。
+    entries：[{'name', 'lon', 'lat', 'geom'[, 'extra']}]，geom 為「點／面／線」；有額外欄位時才帶 extra。
     bad：[(第幾個地標, 名稱)]，沒有可解析座標的地標（不再默默略過）。
     """
     entries, bad = [], []
@@ -61,6 +75,10 @@ def extract_placemarks(root):
             except (ValueError, IndexError):
                 bad.append((i, name))
             else:
-                entries.append({'name': name, 'lon': lon, 'lat': lat, 'geom': geom})
+                entry = {'name': name, 'lon': lon, 'lat': lat, 'geom': geom}
+                extra = extract_extra(pm)
+                if extra:
+                    entry['extra'] = extra
+                entries.append(entry)
             break
     return entries, bad

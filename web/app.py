@@ -13,7 +13,7 @@ from score_utils import score_rows, add_score_columns, NOTE as SCORE_NOTE
 from compare_utils import diff_jobs
 from kml_utils import kml_warnings
 from job_utils import delete_job_files, request_cancel
-from csv_utils import parse_csv, points_to_kml
+from csv_utils import parse_csv_extras, attach_extras, points_to_kml
 from geocode_utils import geocode_rows
 
 OLLAMA_URL   = os.environ.get('OLLAMA_URL', 'http://host.docker.internal:11434')
@@ -282,7 +282,7 @@ def upload_kml():
     converted = 0
     if ext == '.csv':
         try:
-            points, pending = parse_csv(f.read())
+            points, pending, extras = parse_csv_extras(f.read())
         except ValueError as e:
             return jsonify({'error': f'{name}：{e}'}), 400
         if len(points) + len(pending) > KML_MAX_POINTS:
@@ -303,7 +303,7 @@ def upload_kml():
         name = os.path.splitext(name)[0] + '.kml'
         path = os.path.join(KML_DIR, name)
         with open(path, 'w', encoding='utf-8') as out:
-            out.write(points_to_kml(points))
+            out.write(points_to_kml(points, attach_extras(points, extras)))
     else:
         path = os.path.join(KML_DIR, name)
         f.save(path)

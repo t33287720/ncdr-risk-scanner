@@ -7,6 +7,8 @@ NAME_KEYS = ('名稱', 'name')
 LAT_KEYS = ('緯度', 'lat', 'latitude')
 LNG_KEYS = ('經度', 'lng', 'lon', 'longitude')
 ADDR_KEYS = ('地址', 'address')
+EXTRA_MAX_COLS = 5    # 額外欄位上限（超過的欄位忽略）
+EXTRA_MAX_LEN = 100   # 額外欄位值的長度上限
 
 
 def decode_csv(raw):
@@ -27,10 +29,18 @@ def _find_col(header, keys):
 
 
 def parse_csv(raw):
-    """回傳 (points, pending)。
+    """回傳 (points, pending)；不需要額外欄位時用這個。細節見 parse_csv_extras。"""
+    points, pending, _ = parse_csv_extras(raw)
+    return points, pending
+
+
+def parse_csv_extras(raw):
+    """回傳 (points, pending, extras)。
 
     points：[(名稱, lon, lat)]，pending：[(名稱, 地址)]（該列沒有座標、只有地址，需轉換）。
     有緯度／經度欄時一律照座標處理；沒有座標欄但有地址欄時，所有列都進 pending。
+    extras：{名稱: [{欄位: 值}, ...]}，為名稱／座標／地址以外的欄位（最多 EXTRA_MAX_COLS 欄，
+    值截斷為 EXTRA_MAX_LEN 字）；同名地點依列順序排列，供 attach_extras 對回轉換後的地點。
     欄位缺漏或座標格式錯誤時丟出 ValueError（訊息可直接顯示）。
     """
     rows = list(csv.reader(io.StringIO(decode_csv(raw))))
@@ -45,9 +55,14 @@ def parse_csv(raw):
         raise ValueError('CSV 缺少欄位：' + '、'.join(missing) + '（需要「名稱,緯度,經度」或「名稱,地址」）')
     if ni is None:
         raise ValueError('CSV 缺少欄位：名稱（需要「名稱,緯度,經度」或「名稱,地址」）')
-    points, pending = [], []
+    used = {i for i in (ni, yi, xi, ai) if i is not None}
+    extra_idx = [(i, h.strip()) for i, h in enumerate(header)
+                 if i not in used and h.strip()][:EXTRA_MAX_COLS]
+    points, pending, extras = [], [], {}
     for n, row in enumerate(rows[1:], 2):
         name = (row[ni].strip() if ni < len(row) else '') or f'地點 {n - 1}'
+        extras.setdefault(name, []).append(
+            {h: (row[i].strip()[:EXTRA_MAX_LEN] if i < len(row) else '') for i, h in extra_idx})
         if has_coord:
             try:
                 lat, lon = float(row[yi]), float(row[xi])
@@ -61,7 +76,13 @@ def parse_csv(raw):
             pending.append((name, addr))
     if not points and not pending:
         raise ValueError('CSV 沒有任何地點')
-    return points, pending
+    return points, pending, (extras if extra_idx else {})
+
+
+def attach_extras(points, extras):
+    """依名稱與列順序，把 parse_csv_extras 的 extras 配給最終地點，回傳與 points 等長的 list（可能為 {}）。"""
+    queues = {k: list(v) for k, v in extras.items()}
+    return [(queues.get(name) or [{}]).pop(0) for name, _, _ in points]
 
 
 def csv_to_points(raw):
@@ -72,12 +93,22 @@ def csv_to_points(raw):
     return points
 
 
-def points_to_kml(points):
-    """[(名稱, lon, lat)] → 與 worker 相容的 KML 字串（名稱已跳脫）。"""
+def points_to_kml(points, extras=None):
+    """[(名稱, lon, lat)] → 與 worker 相容的 KML 字串（名稱已跳脫）。
+
+    extras：與 points 等長的 [{欄位: 值}]，寫成 ExtendedData 讓 worker 帶進結果。
+    """
+    def ext(i):
+        d = extras[i] if extras else None
+        if not d:
+            return ''
+        return '<ExtendedData>' + ''.join(
+            f'<Data name="{escape(k, {chr(34): "&quot;"})}"><value>{escape(v)}</value></Data>'
+            for k, v in d.items()) + '</ExtendedData>'
     marks = ''.join(
-        f'<Placemark><name>{escape(name)}</name>'
+        f'<Placemark><name>{escape(name)}</name>{ext(i)}'
         f'<Point><coordinates>{lon},{lat},0</coordinates></Point></Placemark>'
-        for name, lon, lat in points)
+        for i, (name, lon, lat) in enumerate(points))
     return ('<?xml version="1.0" encoding="UTF-8"?>'
             '<kml xmlns="http://www.opengis.net/kml/2.2"><Document>'
             + marks + '</Document></kml>')

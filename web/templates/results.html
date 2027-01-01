@@ -173,6 +173,17 @@
     {% if rows %}
       <span class="card-title">詳細風險資料（{{ scenario_label }} 情境）</span>
       <p style="font-size:.75rem; color:var(--muted); margin:4px 0 8px;">{{ score_note }}查詢失敗的地點不計分、排序時放最後。</p>
+      {% set extra_cols = job.get('extra_cols', []) %}
+      {% if extra_cols %}
+      <div class="filter-bar" style="display:flex; align-items:center; gap:8px; margin-bottom:8px;">
+        <label for="extraFilter" style="font-size:.875rem;">依「{{ extra_cols[0] }}」篩選</label>
+        <select id="extraFilter">
+          <option value="">全部</option>
+          {% for v in rows | map(attribute=extra_cols[0]) | select | unique | sort %}<option>{{ v }}</option>{% endfor %}
+        </select>
+        <span id="extraFilterCount" style="font-size:.75rem; color:var(--muted);"></span>
+      </div>
+      {% endif %}
       <table class="risk-table" id="riskTable">
         <thead>
           <tr>
@@ -181,6 +192,7 @@
             <th colspan="5" class="group-flood">淹水（{{ scenario_label }} 情境）</th>
             <th colspan="2" class="group-land">坡地（{{ scenario_label }} 情境）</th>
             <th colspan="2" title="{{ score_note }}">綜合</th>
+            {% for c in job.get('extra_cols', []) %}<th rowspan="2" class="extra-col">{{ c }}</th>{% endfor %}
           </tr>
           <tr>
             <th class="group-flood sortable" data-col="2" data-type="level">風險</th>
@@ -210,6 +222,7 @@
             {% set sc = scores[loop.index0] %}
             <td class="score-cell" data-v="{{ sc[0] if sc[0] is not none else '' }}">{{ sc[0] if sc[0] is not none else '—' }}</td>
             <td class="score-cell" data-v="{{ sc[1] if sc[1] is not none else '' }}">{{ sc[1] if sc[1] is not none else '—' }}</td>
+            {% for c in job.get('extra_cols', []) %}<td class="extra-col">{{ r.get(c, '') }}</td>{% endfor %}
           </tr>
           {% endfor %}
         </tbody>
@@ -376,6 +389,22 @@ async function cancelJob() {
     th.addEventListener('click', toggle);
     th.addEventListener('keydown', e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } });
   });
+
+  // 依第一個額外欄位篩選（與風險等級篩選並用，以 x-hide 類別隱藏）
+  const extraFilter = document.getElementById('extraFilter');
+  if (extraFilter) {
+    const firstExtra = rows.length ? rows[0].querySelectorAll('td.extra-col')[0].cellIndex : -1;
+    extraFilter.addEventListener('change', () => {
+      const v = extraFilter.value;
+      let shown = 0;
+      rows.forEach(tr => {
+        const ok = !v || tr.cells[firstExtra].textContent.trim() === v;
+        tr.classList.toggle('x-hide', !ok);
+        if (ok) shown++;
+      });
+      document.getElementById('extraFilterCount').textContent = v ? shown + ' 筆' : '';
+    });
+  }
 
   const onlyChanged = document.getElementById('onlyChanged');
   if (onlyChanged) onlyChanged.addEventListener('change', () => {

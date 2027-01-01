@@ -3,7 +3,7 @@ import sys
 import xml.etree.ElementTree as ET
 
 sys.path.insert(0, os.path.dirname(__file__))
-from csv_utils import csv_to_points, points_to_kml
+from csv_utils import csv_to_points, points_to_kml, parse_csv_extras, attach_extras
 from kml_utils import extract_points
 
 
@@ -44,6 +44,31 @@ def test_kml_escape_roundtrip():
     kml = points_to_kml([('A&B <1>', 121.5, 25.0)])
     pts = extract_points(ET.fromstring(kml))
     assert pts == [('A&B <1>', 121.5, 25.0)]
+
+
+def test_extras_kept_truncated_and_roundtrip():
+    raw = ('名稱,緯度,經度,分類,負責人\nA,25,121.5,廠區,' + 'x' * 150 + '\nA,24,121,門市,小明\n').encode()
+    points, pending, extras = parse_csv_extras(raw)
+    assert list(extras) == ['A'] and len(extras['A'][0]['負責人']) == 100
+    attached = attach_extras(points, extras)
+    assert [e['分類'] for e in attached] == ['廠區', '門市']
+    kml = points_to_kml(points, attached)
+    assert ET.fromstring(kml).find('.//{http://www.opengis.net/kml/2.2}value').text == '廠區'
+    assert extract_points(ET.fromstring(kml)) == [('A', 121.5, 25.0), ('A', 121.0, 24.0)]
+
+
+def test_extras_limit_and_none():
+    raw = '名稱,緯度,經度,a,b,c,d,e,f\nA,25,121,1,2,3,4,5,6\n'.encode()
+    _, _, extras = parse_csv_extras(raw)
+    assert list(extras['A'][0]) == ['a', 'b', 'c', 'd', 'e']
+    assert parse_csv_extras(b'name,lat,lng\nA,25,121\n')[2] == {}
+    assert '<ExtendedData>' not in points_to_kml([('A', 121.0, 25.0)])
+
+
+def test_extras_escape_in_kml():
+    kml = points_to_kml([('A', 121.0, 25.0)], [{'a"b': '<x>&'}])
+    el = ET.fromstring(kml).find('.//{http://www.opengis.net/kml/2.2}Data')
+    assert el.get('name') == 'a"b' and el[0].text == '<x>&'
 
 
 if __name__ == '__main__':

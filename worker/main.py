@@ -28,6 +28,7 @@ from retry_utils import failed_indexes, merge_retry
 from geom_utils import extract_placemarks
 from cache_utils import WmsCache
 from progress_utils import build_progress, should_write
+from extra_utils import safe_cell, extra_columns
 from cancel_utils import is_cancelled, clear_cancel, orphan_flags
 
 _session = requests.Session()
@@ -255,12 +256,14 @@ COMPARE_FIELDS = [
 def save_results(results, output_dir, compare=False):
     os.makedirs(output_dir, exist_ok=True)
     fields = CSV_FIELDS + COMPARE_FIELDS if compare else CSV_FIELDS
+    extras = extra_columns(results, {label for _, label in CSV_FIELDS + COMPARE_FIELDS})
 
     with open(os.path.join(output_dir, 'results.csv'), 'w', newline='', encoding='utf-8-sig') as f:
         writer = csv.writer(f)
-        writer.writerow([label for _, label in fields])
+        writer.writerow([label for _, label in fields] + [label for _, label in extras])
         for r in results:
-            writer.writerow([r.get(key, '') for key, _ in fields])
+            writer.writerow([r.get(key, '') for key, _ in fields]
+                            + [safe_cell((r.get('extra') or {}).get(key, '')) for key, _ in extras])
 
     if not results:
         return
@@ -334,6 +337,8 @@ def _finalize_job(job, job_id, results, scenario):
     job.pop('partial', None)
     job['finished'] = now_tw()
     job['count']    = len(results)
+    reserved = {label for _, label in CSV_FIELDS + COMPARE_FIELDS}
+    job['extra_cols'] = [label for _, label in extra_columns(results, reserved)]
     job['summary']  = {lvl: sum(1 for r in results if r.get('flood_risk') == lvl)
                        for lvl in ['第五級', '第四級', '第三級', '第二級', '第一級', '無', '錯誤']}
     job['results']  = [{**{k: r.get(k, '無') for k in ['name', 'lat', 'lon', *RISK_FIELDS]},

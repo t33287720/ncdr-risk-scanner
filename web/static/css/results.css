@@ -157,4 +157,4 @@
 
 /* 與較早分析比較 */
 .trend-new { color: #1565c0; }
-.cmp-hide { display: none !important; }
+.cmp-hide, .x-hide { display: none !important; }
